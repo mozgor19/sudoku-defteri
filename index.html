@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#141922">
+<title>Sudoku Defteri</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sudoku">
+<style>
+  :root{
+    --canvas:#141922;
+    --panel:#1B222C;
+    --cell:#1E2731;
+    --cell-peer:#26313D;
+    --cell-sel:#33465A;
+    --rule:#0E1219;
+    --rule-thin:#2B3540;
+    --ink:#EDE7DA;      /* basılı sayılar (bulmacanın kendisi) */
+    --pen:#6FB6FF;      /* senin yazdıkların */
+    --pencil:#8794A3;   /* kurşun kalem notları */
+    --amber:#E3B25A;
+    --muted:#6B7784;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;overscroll-behavior:none}
+  body{
+    background:var(--canvas);
+    color:var(--ink);
+    font-family:var(--sans);
+    min-height:100dvh;
+    display:flex;flex-direction:column;align-items:center;
+    padding:calc(14px + env(safe-area-inset-top)) 12px calc(18px + env(safe-area-inset-bottom));
+    gap:12px;
+    -webkit-user-select:none;user-select:none;
+  }
+  header{width:100%;max-width:520px;display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  h1{
+    font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.22em;
+    text-transform:uppercase;color:var(--muted);margin:0;
+  }
+  #status{font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+
+  /* ---- ızgara ---- */
+  #board{
+    width:min(94vw,520px);aspect-ratio:1;
+    display:grid;grid-template-columns:repeat(9,1fr);grid-template-rows:repeat(9,1fr);
+    background:var(--rule);gap:1px;padding:3px;border-radius:4px;
+    box-shadow:0 12px 34px rgba(0,0,0,.45);
+  }
+  .cell{
+    position:relative;background:var(--cell);display:flex;align-items:center;justify-content:center;
+    cursor:pointer;overflow:hidden;
+  }
+  /* 3x3 blok çizgileri */
+  .cell[data-c="2"],.cell[data-c="5"]{margin-right:2px}
+  .cell[data-r="2"],.cell[data-r="5"]{margin-bottom:2px}
+  .cell.peer{background:var(--cell-peer)}
+  .cell.sel{background:var(--cell-sel);box-shadow:inset 0 0 0 2px var(--pen)}
+  body.pencil .cell.sel{box-shadow:inset 0 0 0 2px var(--amber)}
+  .val{
+    font-size:clamp(20px,5.6vw,32px);font-weight:400;line-height:1;
+    font-variant-numeric:tabular-nums;
+  }
+  .cell.given .val{color:var(--ink);font-weight:600}
+  .cell.filled .val{color:var(--pen)}
+  .notes{
+    position:absolute;inset:6%;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
+  }
+  .notes span{
+    display:flex;align-items:center;justify-content:center;
+    font-family:var(--mono);font-size:clamp(8px,2.1vw,12px);color:var(--pencil);
+    opacity:0;
+  }
+  .notes span.on{opacity:1}
+  .hidden{display:none!important}
+
+  /* ---- kontroller ---- */
+  .bar{width:min(94vw,520px);display:flex;gap:8px;align-items:stretch}
+  button{
+    font-family:var(--mono);font-size:12px;letter-spacing:.1em;text-transform:uppercase;
+    background:var(--panel);color:var(--ink);border:1px solid var(--rule-thin);
+    border-radius:4px;padding:11px 12px;cursor:pointer;flex:1;
+    transition:background .12s ease,border-color .12s ease;
+  }
+  button:hover{background:#232C38}
+  button:active{background:#2A3543}
+  button:focus-visible{outline:2px solid var(--pen);outline-offset:2px}
+
+  #mode{width:min(94vw,520px);display:grid;grid-template-columns:1fr 1fr;gap:0;
+    border:1px solid var(--rule-thin);border-radius:4px;overflow:hidden;background:var(--panel)}
+  #mode button{border:0;border-radius:0;background:transparent;color:var(--muted);flex:none}
+  #mode button .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:8px;vertical-align:middle}
+  #mode button.active{background:#26313D}
+  #btnPen.active{color:var(--pen)}
+  #btnNote.active{color:var(--amber)}
+
+  #pad{width:min(94vw,520px);display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  #pad button{
+    font-family:var(--sans);font-size:clamp(20px,5.4vw,26px);font-weight:500;letter-spacing:0;
+    padding:0;aspect-ratio:1.9;color:var(--pen);
+  }
+  body.pencil #pad button{color:var(--amber);font-family:var(--mono);font-size:clamp(16px,4.4vw,20px)}
+  body.setup #pad button{color:var(--ink)}
+
+  .row3{width:min(94vw,520px);display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  #menu{width:min(94vw,520px);display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #menu button{font-size:11px;color:var(--muted)}
+  .primary{background:#2F4A66;border-color:#3F6289;color:#DCEBFF}
+  .primary:hover{background:#375777}
+  .hint{
+    width:min(94vw,520px);font-family:var(--mono);font-size:11px;line-height:1.7;color:var(--muted);
+    letter-spacing:.04em;text-align:center;
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body class="setup">
+
+<header>
+  <h1>Sudoku Defteri</h1>
+  <div id="status">kaydedildi</div>
+</header>
+
+<div id="board" role="grid" aria-label="Sudoku tahtası"></div>
+
+<div class="hint" id="hint">Kâğıttaki sayıları gir, sonra “çözmeye başla”ya bas</div>
+
+<div id="mode" class="hidden">
+  <button id="btnPen" class="active"><span class="dot"></span>Kalem</button>
+  <button id="btnNote"><span class="dot"></span>Not</button>
+</div>
+
+<div id="pad"></div>
+
+<div class="row3">
+  <button id="btnErase">Sil</button>
+  <button id="btnUndo">Geri al</button>
+  <button id="btnStart" class="primary">Çözmeye başla</button>
+</div>
+
+<div id="menu">
+  <button id="btnEdit">Bulmacayı düzenle</button>
+  <button id="btnClear">Çözümü temizle</button>
+  <button id="btnPaste">Metinden yükle</button>
+  <button id="btnNew">Yeni bulmaca</button>
+  <button id="btnBackup">Yedek al</button>
+  <button id="btnRestore">Yedeği geri yükle</button>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  const KEY = "sudoku-defteri:v1";
+
+  /* ---------- kalıcı depolama (Claude artifact + normal tarayıcı) ---------- */
+  const store = {
+    async get(k){
+      if (window.storage && window.storage.get){
+        try{ const r = await window.storage.get(k); return r ? r.value : null; }catch(e){}
+      }
+      try{ return localStorage.getItem(k); }catch(e){ return null; }
+    },
+    async set(k,v){
+      if (window.storage && window.storage.set){
+        try{ await window.storage.set(k,v); return true; }catch(e){}
+      }
+      try{ localStorage.setItem(k,v); return true; }catch(e){ return false; }
+    }
+  };
+
+  /* ---------- durum ---------- */
+  const empty = () => ({
+    phase:"setup",
+    givens:Array(81).fill(0),
+    values:Array(81).fill(0),
+    notes:Array.from({length:81},()=>[])
+  });
+  let S = empty();
+  let sel = 40;
+  let pencil = false;
+  const undoStack = [];
+
+  const snap = () => JSON.stringify({g:S.givens,v:S.values,n:S.notes,p:S.phase});
+  function pushUndo(){ undoStack.push(snap()); if(undoStack.length>150) undoStack.shift(); }
+  function undo(){
+    const s = undoStack.pop(); if(!s) return;
+    const o = JSON.parse(s);
+    S.givens=o.g; S.values=o.v; S.notes=o.n; S.phase=o.p;
+    render(); save();
+  }
+
+  /* ---------- kayıt ---------- */
+  let t=null, statusEl=document.getElementById("status");
+  function save(){
+    clearTimeout(t);
+    statusEl.textContent="kaydediliyor";
+    t=setTimeout(async ()=>{
+      const ok = await store.set(KEY, JSON.stringify(S));
+      statusEl.textContent = ok ? "kaydedildi" : "kaydedilemedi";
+    },250);
+  }
+
+  /* ---------- tahta ---------- */
+  const board = document.getElementById("board");
+  const cells = [];
+  for(let i=0;i<81;i++){
+    const d=document.createElement("div");
+    d.className="cell"; d.dataset.i=i; d.dataset.r=Math.floor(i/9); d.dataset.c=i%9;
+    const v=document.createElement("span"); v.className="val";
+    const n=document.createElement("div"); n.className="notes";
+    for(let k=1;k<=9;k++){ const s=document.createElement("span"); s.textContent=k; n.appendChild(s); }
+    d.appendChild(n); d.appendChild(v);
+    d.addEventListener("pointerdown",()=>{ sel=i; render(); });
+    board.appendChild(d); cells.push(d);
+  }
+
+  function peers(a,b){
+    return Math.floor(a/9)===Math.floor(b/9) || a%9===b%9 ||
+      (Math.floor(Math.floor(a/9)/3)===Math.floor(Math.floor(b/9)/3) && Math.floor((a%9)/3)===Math.floor((b%9)/3));
+  }
+
+  function render(){
+    const setup = S.phase==="setup";
+    document.body.classList.toggle("setup",setup);
+    document.body.classList.toggle("pencil",!setup && pencil);
+
+    for(let i=0;i<81;i++){
+      const c=cells[i], g=S.givens[i], v=setup?g:(g||S.values[i]);
+      c.classList.toggle("given", !setup && !!g);
+      c.classList.toggle("filled", !setup && !g && !!S.values[i]);
+      c.classList.toggle("sel", i===sel);
+      c.classList.toggle("peer", i!==sel && peers(i,sel));
+      const val=c.querySelector(".val"), notes=c.querySelector(".notes");
+      val.textContent = v ? v : "";
+      const showNotes = !setup && !g && !S.values[i] && S.notes[i].length>0;
+      notes.style.display = showNotes ? "grid" : "none";
+      if(showNotes){
+        const spans=notes.children;
+        for(let k=0;k<9;k++) spans[k].classList.toggle("on", S.notes[i].includes(k+1));
+      }
+    }
+    document.getElementById("mode").classList.toggle("hidden",setup);
+    document.getElementById("btnStart").classList.toggle("hidden",!setup);
+    document.getElementById("btnEdit").classList.toggle("hidden",setup);
+    document.getElementById("hint").textContent = setup
+      ? "Kâğıttaki sayıları gir, sonra “çözmeye başla”ya bas"
+      : (pencil ? "Not modu — bir kutuya birden çok aday yazabilirsin"
+                : "Kalem modu — kutuya cevabı yaz");
+    document.getElementById("btnPen").classList.toggle("active",!pencil);
+    document.getElementById("btnNote").classList.toggle("active",pencil);
+  }
+
+  /* ---------- giriş ---------- */
+  function input(n){
+    if(sel<0) return;
+    pushUndo();
+    if(S.phase==="setup"){
+      S.givens[sel] = S.givens[sel]===n ? 0 : n;
+    }else{
+      if(S.givens[sel]) { undoStack.pop(); return; }
+      if(pencil){
+        if(S.values[sel]) S.values[sel]=0;
+        const arr=S.notes[sel], k=arr.indexOf(n);
+        if(k>=0) arr.splice(k,1); else { arr.push(n); arr.sort(); }
+      }else{
+        S.values[sel] = S.values[sel]===n ? 0 : n;
+        if(S.values[sel]) S.notes[sel]=[];
+      }
+    }
+    render(); save();
+  }
+  function erase(){
+    if(sel<0) return;
+    pushUndo();
+    if(S.phase==="setup"){ S.givens[sel]=0; }
+    else if(!S.givens[sel]){ S.values[sel]=0; S.notes[sel]=[]; }
+    render(); save();
+  }
+
+  const pad=document.getElementById("pad");
+  for(let n=1;n<=9;n++){
+    const b=document.createElement("button"); b.textContent=n;
+    b.addEventListener("click",()=>input(n)); pad.appendChild(b);
+  }
+
+  document.getElementById("btnErase").onclick = erase;
+  document.getElementById("btnUndo").onclick = undo;
+  document.getElementById("btnPen").onclick = ()=>{ pencil=false; render(); };
+  document.getElementById("btnNote").onclick = ()=>{ pencil=true; render(); };
+  document.getElementById("btnStart").onclick = ()=>{ pushUndo(); S.phase="solve"; render(); save(); };
+  document.getElementById("btnEdit").onclick = ()=>{ pushUndo(); S.phase="setup"; render(); save(); };
+  document.getElementById("btnClear").onclick = ()=>{
+    if(!confirm("Yazdığın sayılar ve notlar silinsin, bulmaca kalsın mı?")) return;
+    pushUndo(); S.values=Array(81).fill(0); S.notes=Array.from({length:81},()=>[]); render(); save();
+  };
+  document.getElementById("btnNew").onclick = ()=>{
+    if(!confirm("Her şey silinip boş bir tahta açılsın mı?")) return;
+    pushUndo(); S=empty(); render(); save();
+  };
+  document.getElementById("btnPaste").onclick = ()=>{
+    const s=prompt("81 karakter yapıştır (boşluklar için 0 veya nokta):");
+    if(!s) return;
+    const d=s.replace(/[^0-9.]/g,"").replace(/\./g,"0");
+    if(d.length!==81){ alert("81 karakter olmalı, "+d.length+" geldi."); return; }
+    pushUndo();
+    S=empty(); for(let i=0;i<81;i++) S.givens[i]=+d[i];
+    render(); save();
+  };
+
+  document.getElementById("btnBackup").onclick = async ()=>{
+    const txt = JSON.stringify(S);
+    try{ await navigator.clipboard.writeText(txt); alert("Yedek panoya kopyalandı. Bir nota yapıştırıp saklayabilirsin."); }
+    catch(e){ prompt("Bu metni kopyalayıp sakla:", txt); }
+  };
+  document.getElementById("btnRestore").onclick = ()=>{
+    const txt = prompt("Yedek metnini yapıştır:");
+    if(!txt) return;
+    try{
+      const o = JSON.parse(txt);
+      if(!Array.isArray(o.givens) || o.givens.length!==81) throw 0;
+      pushUndo();
+      S = { phase:o.phase==="solve"?"solve":"setup", givens:o.givens.map(Number),
+            values:(o.values||[]).length===81?o.values.map(Number):Array(81).fill(0),
+            notes:(o.notes||[]).length===81?o.notes.map(a=>Array.isArray(a)?a.map(Number):[]):Array.from({length:81},()=>[]) };
+      render(); save();
+    }catch(e){ alert("Bu metin okunamadı."); }
+  };
+
+  /* ---------- klavye ---------- */
+  document.addEventListener("keydown",e=>{
+    if(e.key>="1"&&e.key<="9"){ input(+e.key); e.preventDefault(); return; }
+    if(e.key==="Backspace"||e.key==="Delete"||e.key==="0"){ erase(); e.preventDefault(); return; }
+    if(e.key===" "){ pencil=!pencil; render(); e.preventDefault(); return; }
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){ undo(); e.preventDefault(); return; }
+    const map={ArrowUp:-9,ArrowDown:9,ArrowLeft:-1,ArrowRight:1};
+    if(map[e.key]!==undefined){
+      let n=sel+map[e.key];
+      if(e.key==="ArrowLeft"&&sel%9===0) n=sel+8;
+      if(e.key==="ArrowRight"&&sel%9===8) n=sel-8;
+      if(n>=0&&n<81){ sel=n; render(); }
+      e.preventDefault();
+    }
+  });
+
+  /* ---------- başlat ---------- */
+  (async ()=>{
+    const raw = await store.get(KEY);
+    if(raw){
+      try{
+        const o=JSON.parse(raw);
+        if(o && Array.isArray(o.givens) && o.givens.length===81){
+          S.phase = o.phase==="solve" ? "solve" : "setup";
+          S.givens = o.givens.map(Number);
+          S.values = (o.values||[]).length===81 ? o.values.map(Number) : Array(81).fill(0);
+          S.notes  = (o.notes||[]).length===81 ? o.notes.map(a=>Array.isArray(a)?a.map(Number):[]) : Array.from({length:81},()=>[]);
+        }
+      }catch(e){}
+    }
+    render();
+  })();
+
+  if("serviceWorker" in navigator && location.protocol==="https:"){
+    window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+  }
+})();
+</script>
+</body>
+</html>
